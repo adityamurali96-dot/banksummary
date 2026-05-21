@@ -27,10 +27,11 @@ Output: a workbook with
                           per-block subtotal, page break per block.
           - Withdrawals   same.
 
-Per-row amount rule: amount = Balance(col4) if present, else Amount(col3).
+Per-row amount rule: amount = Amount(col3). The Balance(col4) column is ignored.
 """
 
 import sys, re
+import datetime as _dt
 from pathlib import Path
 import openpyxl
 from openpyxl.styles import Font, Alignment, Border, Side
@@ -39,6 +40,18 @@ from openpyxl.worksheet.properties import PageSetupProperties
 
 FONT = "Arial"
 YEAR_RE = re.compile(r"^(19|20)\d{2}")
+DATE_RE = re.compile(
+    r"^(?:"
+    r"(?:19|20)\d{2}[-/]\d{1,2}[-/]\d{1,2}"
+    r"|\d{1,2}[-/]\d{1,2}[-/](?:\d{2}|\d{4})"
+    r")"
+)
+
+
+def is_txn_date(c0, s0):
+    if isinstance(c0, (_dt.datetime, _dt.date)):
+        return True
+    return bool(DATE_RE.match(s0))
 
 THIN = Side(style="thin", color="000000")
 BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
@@ -60,8 +73,7 @@ def _num(v):
 
 
 def row_amount(c3, c4):
-    a4, a3 = _num(c4), _num(c3)
-    return a4 if a4 is not None else a3
+    return _num(c3)
 
 
 def parse_sheet(ws):
@@ -88,7 +100,7 @@ def parse_sheet(ws):
             close(); continue
         if not s0 and c1 is None and c2 is None and c3 is None and c4 is None:
             continue
-        if YEAR_RE.match(s0):
+        if is_txn_date(c0, s0):
             if cur is None:
                 cur = {"name": str(c1).strip() if c1 else "UNLABELLED", "txns": []}
             cur["txns"].append((c0, c1, c2, row_amount(c3, c4)))
@@ -255,6 +267,12 @@ def main(inp, outp=None):
         raise SystemExit("Input must have 'Deposits' and 'Withdrawals' sheets.")
     dep = parse_sheet(wb_in[names["deposits"]])
     wdr = parse_sheet(wb_in[names["withdrawals"]])
+
+    if not dep and not wdr:
+        raise SystemExit(
+            "No transactions were detected. Check that column A contains dates "
+            "(YYYY-MM-DD, DD/MM/YY, or DD/MM/YYYY) and that the header row is row 3."
+        )
 
     wb = openpyxl.Workbook()
     wb.remove(wb.active)
