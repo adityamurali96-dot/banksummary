@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bank Summary</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    max-width: 640px; margin: 3.5rem auto; padding: 0 1.25rem;
+    color: #1a1a1a; background: #fafafa;
+  }
+  h1 { margin: 0 0 .25rem; font-size: 1.6rem; }
+  p.lede { margin: 0 0 2rem; color: #555; line-height: 1.45; }
+  code { background: #eee; padding: 1px 5px; border-radius: 4px; font-size: 0.92em; }
+  .drop {
+    display: block;
+    border: 2px dashed #c8c8c8; border-radius: 12px;
+    padding: 2.25rem 1.25rem; text-align: center;
+    background: #fff; transition: border-color .15s, background .15s;
+    cursor: pointer;
+  }
+  .drop.over { border-color: #2563eb; background: #f1f6ff; }
+  .drop p { margin: .35rem 0; }
+  .file { font-weight: 600; min-height: 1.2em; color: #2563eb; }
+  button {
+    background: #1a1a1a; color: #fff; border: 0;
+    padding: .75rem 1.4rem; border-radius: 8px;
+    font-size: 1rem; cursor: pointer; margin-top: 1rem;
+    font-weight: 500;
+  }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  .err { color: #b91c1c; margin-top: 1rem; }
+  .ok  { color: #15803d; margin-top: 1rem; }
+  small { color: #666; }
+  footer { color: #888; font-size: .85rem; margin-top: 2.5rem; }
+</style>
+</head>
+<body>
+  <h1>Bank Summary</h1>
+  <p class="lede">
+    Upload a tabula-sorted bank statement (<code>.xls</code> or <code>.xlsx</code>)
+    with <code>Deposits</code> and <code>Withdrawals</code> sheets.
+    A counterparty-grouped, print-ready summary workbook will be generated.
+  </p>
+
+  <form id="form">
+    <label class="drop" id="drop" for="file">
+      <input type="file" id="file" name="file" accept=".xls,.xlsx" hidden>
+      <p><strong>Drop a file here</strong> or click to browse</p>
+      <p><small>Accepted: .xls, .xlsx &middot; max 50&nbsp;MB</small></p>
+      <p class="file" id="fname"></p>
+    </label>
+    <button id="go" type="submit" disabled>Generate summary</button>
+    <div id="msg"></div>
+  </form>
+
+  <footer>Running locally at <span id="origin"></span>. Files never leave your machine.</footer>
+
+<script>
+const drop  = document.getElementById('drop');
+const file  = document.getElementById('file');
+const fname = document.getElementById('fname');
+const go    = document.getElementById('go');
+const msg   = document.getElementById('msg');
+document.getElementById('origin').textContent = window.location.origin;
+
+function setFile(f) {
+  if (!f) return;
+  const dt = new DataTransfer(); dt.items.add(f);
+  file.files = dt.files;
+  fname.textContent = f.name;
+  go.disabled = false;
+}
+
+drop.addEventListener('dragover',  e => { e.preventDefault(); drop.classList.add('over'); });
+drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+drop.addEventListener('drop', e => {
+  e.preventDefault();
+  drop.classList.remove('over');
+  if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]);
+});
+file.addEventListener('change', () => setFile(file.files[0]));
+
+document.getElementById('form').addEventListener('submit', async e => {
+  e.preventDefault();
+  msg.textContent = ''; msg.className = '';
+  if (!file.files[0]) return;
+  go.disabled = true;
+  const origLabel = go.textContent;
+  go.textContent = 'Processing…';
+  try {
+    const fd = new FormData();
+    fd.append('file', file.files[0]);
+    const res = await fetch('/process', { method: 'POST', body: fd });
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try { const j = await res.json(); if (j.error) detail = j.error; } catch {}
+      throw new Error(detail);
+    }
+    const blob = await res.blob();
+    const cd = res.headers.get('Content-Disposition') || '';
+    const m = cd.match(/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i);
+    const name = m ? decodeURIComponent(m[1]) : 'summary.xlsx';
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    URL.revokeObjectURL(url);
+    msg.textContent = 'Downloaded ' + name;
+    msg.className = 'ok';
+  } catch (err) {
+    msg.textContent = 'Error: ' + err.message;
+    msg.className = 'err';
+  } finally {
+    go.disabled = false;
+    go.textContent = origLabel;
+  }
+});
+</script>
+</body>
+</html>
